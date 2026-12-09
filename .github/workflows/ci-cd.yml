@@ -9,7 +9,8 @@ name: CI/CD
 
 on:
   push:
-    branches: ["**"]
+    # Гілки середовищ моделі «Пентагон» обслуговує окремий конвеєр pentagon.yml
+    branches-ignore: [dev, test, pre-prod, prod]
     tags: ["v*"]
   pull_request:
     branches: [main]
