@@ -1,4 +1,8 @@
-"""Запуск uvicorn з тимчасовою БД для e2e-тестів Playwright."""
+"""Сервер для e2e-тестів Playwright.
+
+Локально піднімається uvicorn з тимчасовою БД. У конвеєрі «Пентагону» (рівень L5, PRE-PROD)
+змінна BASE_URL вказує на розгорнуте середовище, і тести йдуть проти нього.
+"""
 
 import os
 import socket
@@ -21,6 +25,9 @@ def _free_port() -> int:
 
 @pytest.fixture(scope="session")
 def live_server(tmp_path_factory):
+    if base_url := os.getenv("BASE_URL"):
+        yield base_url.rstrip("/")
+        return
     port = _free_port()
     db = tmp_path_factory.mktemp("e2e") / "e2e.db"
     env = {**os.environ, "SVL_DB_URL": f"sqlite:///{db.as_posix()}"}
