@@ -21,6 +21,7 @@ pythonpath = ["."]
 markers = [
     "e2e: наскрізні тести Playwright",
     "smoke: перевірка розгорнутого середовища (потрібен BASE_URL)",
+    "l3: глобальна інтеграція «Пентагону» — розгорнутий артефакт (потрібен BASE_URL)",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:fastapi.testclient",
