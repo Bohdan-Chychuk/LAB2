@@ -69,5 +69,5 @@ ruff check . && black --check . && bandit -q -r app bot && xenon --max-absolute 
 pytest tests/unit tests/integration --cov=app --cov=bot --cov-fail-under=90
 pytest tests/e2e
 docker build -t svitlolviv . && docker run -d -p 8000:8000 svitlolviv
-BASE_URL=http://127.0.0.1:8000 pytest tests/smoke -v
+BASE_URL=http://127.0.0.1:8000 pytest tests/smoke -v --noconftest
 ```

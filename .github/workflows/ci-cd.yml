@@ -186,7 +186,7 @@ jobs:
       - name: Smoke-тести розгорнутого застосунку
         run: |
           pip install pytest httpx
-          pytest tests/smoke -v --junitxml=reports/junit-smoke.xml
+          pytest tests/smoke -v --noconftest --junitxml=reports/junit-smoke.xml
       - name: Логи контейнера
         if: always()
         run: docker logs svitlolviv-staging
