@@ -7,7 +7,8 @@
 
 Лабораторні роботи «Методології розробки ПЗ»: №2 — Extreme Programming (TDD, парне програмування,
 малі релізи, спільний стандарт коду), №3 — рефакторинг ([docs/REFACTORING.md](docs/REFACTORING.md)),
-№4 — конвеєр CI/CD на GitHub Actions ([docs/CI_CD.md](docs/CI_CD.md)). Специфікація: [CLAUDE_CODE_SPEC.md](CLAUDE_CODE_SPEC.md),
+№4 — конвеєр CI/CD на GitHub Actions ([docs/CI_CD.md](docs/CI_CD.md)) і модель тестування
+«Пентагон» з середовищами DEV / TEST / PRE-PROD / PROD ([docs/PENTAGON.md](docs/PENTAGON.md)). Специфікація: [CLAUDE_CODE_SPEC.md](CLAUDE_CODE_SPEC.md),
 беклог Jira: [svitlolviv_xp_jira.csv](svitlolviv_xp_jira.csv).
 
 ## Запуск
@@ -79,9 +80,9 @@ app/
   web/           templates/index.html, static/app.js, static/style.css
 bot/          aiogram-адаптер над services (DI через workflow_data)
 data/         адреси (~30) і графіки 6 черг
-tests/        unit / integration / e2e / smoke
-docs/         PLANNING.md, TEST_REPORT.md, REFACTORING.md, CI_CD.md
-.github/      workflows/ci-cd.yml — конвеєр CI/CD
+tests/        unit (L1) / integration (L2) / global_integration (L3) / e2e (L5) / smoke
+docs/         PLANNING.md, TEST_REPORT.md, REFACTORING.md, CI_CD.md, PENTAGON.md
+.github/      workflows/ci-cd.yml — конвеєр CI/CD (main, PR), pentagon.yml — середовища «Пентагону»
 Dockerfile    артефакт поставки
 ```
 
