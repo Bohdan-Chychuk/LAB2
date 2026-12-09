@@ -1,6 +1,6 @@
 [project]
 name = "svitlolviv-lite"
-version = "1.2.0"
+version = "1.3.0"
 description = "СвітлоЛьвів Lite — графіки відключень світла у Львові"
 requires-python = ">=3.12"
 
@@ -21,6 +21,7 @@ pythonpath = ["."]
 markers = [
     "e2e: наскрізні тести Playwright",
     "smoke: перевірка розгорнутого середовища (потрібен BASE_URL)",
+    "l3: глобальна інтеграція «Пентагону» — розгорнутий артефакт (потрібен BASE_URL)",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:fastapi.testclient",

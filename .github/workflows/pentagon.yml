@@ -1,0 +1,280 @@
+# Конвеєр за методом автоматизованої інтеграції моделі тестування «Пентагон»
+# (О. Кузьмич, М. Сенів, EEJET 3/2 (141), 2026). Додаткове завдання до ЛР № 4.
+#
+# Кумулятивний розподіл рівнів тестування по середовищах (табл. 1 методу):
+#   DEV      ← push у dev      : L1, L2, L3
+#   TEST     ← push у test     : L1, L2, L3 (+ L4)
+#   PRE-PROD ← push у pre-prod : L1, L2, L3, L5 (+ L6)
+#   PROD     ← push у prod     : L1, L2 → ручне підтвердження → Deploy → Monitoring
+# L4 (fault tolerance) і L6 (chaos) у СвітлоЛьвів Lite не реалізовані — поза обсягом завдання.
+#
+# Кроки методу: 2 збірка → 3 статичний аналіз → 4 L1 → 5 L2 → 6 розгалуження й розгортання
+#               → 7 L3 → (8 L4) → 9 L5 → (10 L6). Будь-яка помилка зупиняє наступні кроки.
+name: Pentagon CI/CD
+
+on:
+  push:
+    branches: [dev, test, pre-prod, prod]
+  workflow_dispatch:
+
+concurrency:
+  group: pentagon-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  plan:
+    name: "Розподіл рівнів по середовищу"
+    runs-on: ubuntu-latest
+    outputs:
+      env_name: ${{ steps.route.outputs.env_name }}
+      env_slug: ${{ steps.route.outputs.env_slug }}
+      run_l3: ${{ steps.route.outputs.run_l3 }}
+      run_l5: ${{ steps.route.outputs.run_l5 }}
+    steps:
+      - name: Визначити середовище за гілкою
+        id: route
+        run: |
+          case "$GITHUB_REF_NAME" in
+            dev)      env_name=DEV;      layers="L1, L2, L3";              l3=true;  l5=false ;;
+            test)     env_name=TEST;     layers="L1, L2, L3 (+L4)";        l3=true;  l5=false ;;
+            pre-prod) env_name=PRE-PROD; layers="L1, L2, L3, L5 (+L6)";    l3=true;  l5=true  ;;
+            prod)     env_name=PROD;     layers="L1, L2 → Deploy → Monitoring"; l3=false; l5=false ;;
+            *) echo "::error::Гілка $GITHUB_REF_NAME не відповідає жодному середовищу"; exit 1 ;;
+          esac
+          {
+            echo "env_name=$env_name"
+            echo "env_slug=$GITHUB_REF_NAME"
+            echo "run_l3=$l3"
+            echo "run_l5=$l5"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Середовище: $env_name — рівні: $layers"
+            echo "| Середовище | Тригер | Рівні «Пентагону» |"
+            echo "|---|---|---|"
+            echo "| DEV | push у dev | L1, L2, L3 |"
+            echo "| TEST | push у test | L1, L2, L3 (+L4) |"
+            echo "| PRE-PROD | push у pre-prod | L1, L2, L3, L5 (+L6) |"
+            echo "| PROD | push у prod | L1, L2 → ручне підтвердження → Deploy → Monitoring |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: "Крок 2 · Збірка й артефакт"
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.ref.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Встановити залежності
+        run: pip install -r requirements-dev.txt -r requirements-bot.txt
+      - name: Компіляція модулів
+        run: python -m compileall -q app bot
+      - name: Ім’я образу
+        id: ref
+        env:
+          ENV_SLUG: ${{ needs.plan.outputs.env_slug }}
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${ENV_SLUG}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Зібрати та опублікувати образ
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.ref.outputs.image }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  static:
+    name: "Крок 3 · Статичний аналіз"
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Ruff
+        run: ruff check . --output-format=github
+      - name: Black
+        run: black --check .
+      - name: Bandit
+        run: bandit -q -r app bot
+      - name: Xenon
+        run: xenon --max-absolute B --max-modules A --max-average A app bot
+
+  l1-unit:
+    name: "Крок 4 · L1 Unit"
+    needs: static
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt -r requirements-bot.txt
+      - name: L1 — модульні тести
+        run: pytest tests/unit -v --cov=app --cov=bot --cov-report=term --junitxml=reports/l1.xml
+
+  l2-local-integration:
+    name: "Крок 5 · L2 Local integration"
+    needs: l1-unit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: L2 — локальна інтеграція (TestClient + тимчасова SQLite)
+        run: pytest tests/integration -v --cov=app --cov-report=term --junitxml=reports/l2.xml
+
+  deploy:
+    name: "Крок 6 · Розгортання → ${{ needs.plan.outputs.env_name }}"
+    needs: [plan, build, l2-local-integration]
+    runs-on: ubuntu-latest
+    environment: ${{ needs.plan.outputs.env_slug }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ needs.build.outputs.image }}
+      ENV_NAME: ${{ needs.plan.outputs.env_name }}
+      ENV_SLUG: ${{ needs.plan.outputs.env_slug }}
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Розгорнути контейнер з артефакту
+        run: |
+          docker run -d --name "svitlolviv-$ENV_SLUG" -p 8000:8000 "$IMAGE"
+          for i in $(seq 1 30); do
+            state=$(docker inspect -f '{{.State.Health.Status}}' "svitlolviv-$ENV_SLUG")
+            echo "health: $state"
+            [ "$state" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs "svitlolviv-$ENV_SLUG"
+          exit 1
+      - name: Позначити образ як prod
+        if: env.ENV_SLUG == 'prod'
+        run: |
+          docker buildx imagetools create -t "ghcr.io/${GITHUB_REPOSITORY,,}:prod" "$IMAGE"
+      - name: Monitoring (PROD)
+        if: env.ENV_SLUG == 'prod'
+        run: |
+          for i in $(seq 1 10); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health)
+            echo "$(date +%T) GET /health → $code"
+            [ "$code" = 200 ] || exit 1
+            sleep 3
+          done
+          restarts=$(docker inspect -f '{{.RestartCount}}' svitlolviv-prod)
+          echo "Перезапусків контейнера: $restarts"
+          [ "$restarts" = 0 ]
+      - name: Підсумок
+        if: success()
+        run: |
+          echo "### $ENV_NAME: ✅ розгорнуто образ \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+
+  l3-global-integration:
+    name: "Крок 7 · L3 Global integration"
+    needs: [plan, build, deploy]
+    if: needs.plan.outputs.run_l3 == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    services:
+      app:
+        image: ${{ needs.build.outputs.image }}
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        ports:
+          - 8000:8000
+    env:
+      BASE_URL: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install pytest httpx
+      - name: Дочекатися середовища
+        run: |
+          for i in $(seq 1 30); do curl -fs "$BASE_URL/health" && exit 0; sleep 2; done; exit 1
+      - name: L3 — глобальна інтеграція проти розгорнутого артефакту
+        run: pytest tests/global_integration -v --noconftest --junitxml=reports/l3.xml
+
+  l5-e2e:
+    name: "Крок 9 · L5 End-to-End"
+    needs: [plan, build, l3-global-integration]
+    if: needs.plan.outputs.run_l5 == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    services:
+      app:
+        image: ${{ needs.build.outputs.image }}
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        ports:
+          - 8000:8000
+    env:
+      BASE_URL: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Встановити Chromium
+        run: playwright install --with-deps chromium
+      - name: Дочекатися середовища
+        run: |
+          for i in $(seq 1 30); do curl -fs "$BASE_URL/health" && exit 0; sleep 2; done; exit 1
+      - name: L5 — наскрізні тести проти PRE-PROD
+        run: >
+          pytest tests/e2e -v --junitxml=reports/l5.xml
+          --tracing=retain-on-failure --output=test-results
+      - name: Зберегти трасування невдалих тестів
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l5-playwright-traces
+          path: test-results/
